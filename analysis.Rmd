@@ -14,3 +14,208 @@ library(patchwork)
 dir.create("results")
 dir.create("figures")
 ```
+
+#Pt. 1 
+```{r}
+data<-read.csv("data/data.csv")
+labels<-read.csv("data/labels.csv")
+
+#reading in files/extracting sample IDs
+data_ids<-data[, 1]
+label_ids<-labels[, 1]
+
+#checking for errors
+if (any(is.na(data_ids)|data_ids=="") ||
+    any(is.na(label_ids)|label_ids=="")) {
+  stop("Sample IDs missing")
+}
+
+if (anyDuplicated(data_ids) || anyDuplicated(label_ids)) {
+  stop("Duplicated sample IDs")
+}
+
+if (!setequal(data_ids, label_ids)) { 
+  stop("Sample IDs do not match")
+}
+
+#organizing data (assigning sample IDs as row names/
+#removing sample ID columns/aligning labels with data)
+rownames(data)<-data_ids
+rownames(labels)<-label_ids
+
+data<-data[, -1]
+labels<-labels[, -1, drop=FALSE]
+
+identical(rownames(data), rownames(labels))
+
+```
+
+```{r}
+dim(data)
+
+str(data, list.len = 5)
+str(labels)
+
+length(unique(na.omit(labels$Class)))
+
+all(sapply(data, is.numeric))
+
+sum(is.na(data))
+
+sum(is.na(labels$Class)|labels$Class=="")
+
+cancer_counts<-as.data.frame(table(labels$Class))
+colnames(cancer_counts)<-c("CancerType", "Count")
+
+cancer_counts
+
+write.csv(cancer_counts, "results/cancer_sample_counts.csv", row.names=FALSE)
+```
+
+This data consists of 801 samples and 20,531 gene expression features representing five different cancer types. Expression values are all numeric and there were no missing values or cancer type labels. Labels were aligned with the expression data by the sample IDs. Sample distribution was not completely even across cancer types (BRCA had the greatest at 300 samples and COAD the least at 78)
+
+#Pt. 2
+##Scatter plot
+```{r}
+#gene variance
+gene_vars<-apply(data, 2, var)
+
+top_genes<-order(gene_vars, decreasing=TRUE)[1:50]
+gene1<-colnames(data)[top_genes[1]]
+gene2<-colnames(data)[top_genes[2]]
+
+gene1
+gene2
+
+#plotting 
+scatter_df<-data.frame(
+  gene1=data[,gene1],
+  gene2=data[,gene2],
+  CancerType=labels$Class
+)
+
+head(scatter_df)
+
+scatter_plot<-ggplot(scatter_df, aes(x=gene1, y=gene2, color=CancerType))+
+  geom_point(size=2,alpha=0.75)+
+  labs(title="Expression in top two most variable genes", x=gene1, y=gene2, color= "Cancer Type")+
+  theme_minimal()
+
+print(scatter_plot)
+
+ggsave("figures/top_two_variable_genes.pdf", scatter_plot, width=7, height=5)
+```
+
+Genes 9176 and 9175 had the highest variances. PRAD samples form a relatively isolated cluster with significantly higher expression of both of these genes. The other sample types displayed fairly similar expression of these genes, and clustered at lower expression levels. Based on this, it seems like these two genes could be useful for identifying PRAD samples among the other cancer types.
+
+##PCA Plot
+```{r}
+pca<-prcomp(data[, top_genes], center=TRUE, scale.=TRUE)
+pca_df<-as.data.frame(pca$x)
+pca_df$CancerType<-labels$Class
+
+var_exp<-100*pca$sdev^2/sum(pca$sdev^2)
+print(var_exp[1:2])
+
+pca_plot<-ggplot(pca_df, aes(x=PC1, y=PC2, color=CancerType))+
+  geom_point()+
+  labs(title="PCA of 50 Most Variable Genes", x=paste0("PC1(", round(var_exp[1],2), "%)"), y=paste0("PC2(", round(var_exp[2],2), "%)"), color="CancerType")+
+  theme_minimal()
+
+print(pca_plot)
+
+ggsave("figures/pca_cancer_types.pdf", pca_plot, width=7, height=5)
+```
+
+PC1 and PC2 explain 29.49% and 24.91% of the variance respectively. This accounts for 54.40% of the total variance among the top 50 genes. PRAD, BRCA, and KIRC form fairly distinct clusters, while COAD and LUAD have more overlap. Compare to the scatter plot, this allows us to display more genes and better visualize the separation between cancer types.
+
+##Distribution of one feature
+```{r}
+box_plot<-ggplot(scatter_df, aes(x=CancerType, y=gene1, fill=CancerType))+
+  geom_boxplot()+
+  labs(title="Expression of the Most Variable Gene by Cancer Type", x="Cancer Type", y=gene1)+
+  theme_minimal()+
+  theme(legend.position="none")
+
+print(box_plot)
+
+ggsave("figures/variable_gene_by_cancer.pdf", box_plot, width=7, height=5)
+```
+
+PRAD has a significantly higher median expression of gene_9176 compared to the other cancer types. KIRC and LUAD have little to no expression of this gene, and BRCA overlaps with COAD, though has a slightly lower median expression.
+
+#Pt. 3
+##Write/test a function
+```{r}
+expression_category<-function(x) {
+  if(!is.numeric(x)||length(x)!=1) {
+    stop("Input must be one single number")
+  } else if(is.nan(x)) {
+    stop("Input can't be NaN")
+  } else if (is.na(x)) {
+    return(NA_character_)
+  } else if (!is.finite(x)||x<0) {
+    stop("Input must be positive and finite")
+  } else if (x<5) {
+    return("low")
+  } else if (x<10) {
+    return("medium")
+  } else {
+    return("high")
+  }
+}
+```
+
+```{r}
+#testing inputs
+expression_category(0)
+expression_category(4.9999)
+expression_category(5)
+expression_category(9.9999)
+expression_category(10)
+expression_category(20)
+expression_category(NA_real_)
+```
+##Apply function and filter samples
+```{r}
+expression_df<-data.frame(SampleID=rownames(data), CancerType=labels$Class, Expression=data[, gene1]
+)
+
+expression_df$expression_category<-NA_character_
+
+for(i in 1:nrow(expression_df)) {
+  expression_df$expression_category[i]<-expression_category(expression_df$Expression[i])
+}
+
+head(expression_df)
+```
+
+```{r}
+high_samples<-expression_df[
+  expression_df$expression_category=="high",]
+
+head(high_samples)
+nrow(high_samples)
+
+write.csv(high_samples, "results/high_expression_samples.csv", row.names=FALSE)
+```
+
+##Group and summarize
+```{r}
+expression_df$expression_category<-factor(
+  expression_df$expression_category, levels=c("low", "medium", "high")
+)
+
+category_counts<-as.data.frame(table(expression_df$CancerType, expression_df$expression_category
+))
+
+colnames(category_counts)<-c("CancerType", "ExpressionCategory", "Count")
+
+print(category_counts)
+
+write.csv(category_counts, "results/expression_category_counts.csv", row.names=FALSE)
+
+table(expression_df$expression_category)
+```
+Out of the total 801 samples, 633 displayed low expression, 29 medium, and 139 high expression. All of the PRAD samples showed high expression, along with 3 BRCA samples. This aligns with the previous plots.
+
