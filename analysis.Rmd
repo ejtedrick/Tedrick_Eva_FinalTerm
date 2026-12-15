@@ -1,0 +1,16 @@
+---
+title: "Cancer data analysis"
+author: "Eva Tedrick"
+date: "2026-12-15"
+output: html_document
+---
+
+```{r setup}
+library(ggplot2)
+library(class)
+library(caret)
+library(patchwork)
+
+dir.create("results")
+dir.create("figures")
+```
