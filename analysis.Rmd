@@ -172,13 +172,21 @@ expression_category<-function(x) {
 ```{r}
 #testing inputs
 expression_category(0)
-expression_category(4.9999)
+expression_category(4.99)
 expression_category(5)
-expression_category(9.9999)
+expression_category(9.99)
 expression_category(10)
 expression_category(20)
 expression_category(NA_real_)
 ```
+```{r}
+try(expression_category(-1))
+try(expression_category(Inf))
+try(expression_category("five"))
+try(expression_category(c(1,2)))
+```
+
+
 ##Apply function and filter samples
 ```{r}
 expression_df<-data.frame(SampleID=rownames(data), CancerType=labels$Class, Expression=data[, gene1]
@@ -220,7 +228,7 @@ write.csv(category_counts, "results/expression_category_counts.csv", row.names=F
 
 table(expression_df$expression_category)
 ```
-Out of the total 801 samples, 633 displayed low expression, 29 medium, and 139 high expression. All of the PRAD samples showed high expression, along with 3 BRCA samples. This aligns with the previous plots.
+Out of the total 801 samples, 633 displayed low expression, 29 medium, and 139 high expression. All of the PRAD samples showed high expression, along with 3 BRCA samples. This aligns with the previous plots. Expression thresholds are programming rules established for this assignment, not specific biological thresholds.
 
 #Pt.4
 ##Shared train/test split
@@ -313,6 +321,7 @@ filtered_accuracy<-mean(filtered_pred==test_labels)
 raw_accuracy
 filtered_accuracy
 ```
+The same training and testing sets were used for both models to ensure that any differences in accuracy were due to feature selection rather than differences in the samples used. A limitation of using a single train/test split is that model performance may change based on which samples are randomly selected. Cross-validation could provide a more reliable estimate of model performance.
 ```{r}
 knn_metrics<-data.frame(
   model=c("raw", "filtered"), n_train=nrow(train_data), n_test=nrow(test_data), n_features=c(length(raw_genes), length(filtered_genes)), k=5, accuracy=c(raw_accuracy, filtered_accuracy)
@@ -324,7 +333,7 @@ write.csv(knn_metrics, "results/knn_raw_vs_filtered_metrics.csv", row.names=FALS
 ```{r}
 cancer_levels<-sort(unique(labels$Class))
 
-#raw model consuion table
+#raw model confusion table
 raw_confusion<-table(
   actual=factor(test_labels, levels=cancer_levels), predicted=factor(raw_pred, levels=cancer_levels)
 )
@@ -351,7 +360,7 @@ knn_confusion<-knn_confusion[, c(
   "Model","actual","predicted","Freq"
   )]
 
-write.csv(knn_confusion, "results/knn_raw_vs_filtered_confustion.csv", row.names=FALSE)
+write.csv(knn_confusion, "results/knn_raw_vs_filtered_confusion.csv", row.names=FALSE)
 
 nrow(knn_confusion)
 ```

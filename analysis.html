@@ -539,11 +539,11 @@ slightly lower median expression.</p>
 <pre class="r"><code>#testing inputs
 expression_category(0)</code></pre>
 <pre><code>## [1] &quot;low&quot;</code></pre>
-<pre class="r"><code>expression_category(4.9999)</code></pre>
+<pre class="r"><code>expression_category(4.99)</code></pre>
 <pre><code>## [1] &quot;low&quot;</code></pre>
 <pre class="r"><code>expression_category(5)</code></pre>
 <pre><code>## [1] &quot;medium&quot;</code></pre>
-<pre class="r"><code>expression_category(9.9999)</code></pre>
+<pre class="r"><code>expression_category(9.99)</code></pre>
 <pre><code>## [1] &quot;medium&quot;</code></pre>
 <pre class="r"><code>expression_category(10)</code></pre>
 <pre><code>## [1] &quot;high&quot;</code></pre>
@@ -551,6 +551,14 @@ expression_category(0)</code></pre>
 <pre><code>## [1] &quot;high&quot;</code></pre>
 <pre class="r"><code>expression_category(NA_real_)</code></pre>
 <pre><code>## [1] NA</code></pre>
+<pre class="r"><code>try(expression_category(-1))</code></pre>
+<pre><code>## Error in expression_category(-1) : Input must be positive and finite</code></pre>
+<pre class="r"><code>try(expression_category(Inf))</code></pre>
+<pre><code>## Error in expression_category(Inf) : Input must be positive and finite</code></pre>
+<pre class="r"><code>try(expression_category(&quot;five&quot;))</code></pre>
+<pre><code>## Error in expression_category(&quot;five&quot;) : Input must be one single number</code></pre>
+<pre class="r"><code>try(expression_category(c(1,2)))</code></pre>
+<pre><code>## Error in expression_category(c(1, 2)) : Input must be one single number</code></pre>
 <p>##Apply function and filter samples</p>
 <pre class="r"><code>expression_df&lt;-data.frame(SampleID=rownames(data), CancerType=labels$Class, Expression=data[, gene1]
 )
@@ -619,7 +627,8 @@ table(expression_df$expression_category)</code></pre>
 <p>Out of the total 801 samples, 633 displayed low expression, 29
 medium, and 139 high expression. All of the PRAD samples showed high
 expression, along with 3 BRCA samples. This aligns with the previous
-plots.</p>
+plots. Expression thresholds are programming rules established for this
+assignment, not specific biological thresholds.</p>
 <p>#Pt.4 ##Shared train/test split</p>
 <pre class="r"><code>set.seed(42)
 
@@ -712,6 +721,12 @@ raw_accuracy</code></pre>
 <pre><code>## [1] 0.9958678</code></pre>
 <pre class="r"><code>filtered_accuracy</code></pre>
 <pre><code>## [1] 0.9917355</code></pre>
+<p>The same training and testing sets were used for both models to
+ensure that any differences in accuracy were due to feature selection
+rather than differences in the samples used. A limitation of using a
+single train/test split is that model performance may change based on
+which samples are randomly selected. Cross-validation could provide a
+more reliable estimate of model performance.</p>
 <pre class="r"><code>knn_metrics&lt;-data.frame(
   model=c(&quot;raw&quot;, &quot;filtered&quot;), n_train=nrow(train_data), n_test=nrow(test_data), n_features=c(length(raw_genes), length(filtered_genes)), k=5, accuracy=c(raw_accuracy, filtered_accuracy)
 )
@@ -723,7 +738,7 @@ print(knn_metrics)</code></pre>
 <pre class="r"><code>write.csv(knn_metrics, &quot;results/knn_raw_vs_filtered_metrics.csv&quot;, row.names=FALSE)</code></pre>
 <pre class="r"><code>cancer_levels&lt;-sort(unique(labels$Class))
 
-#raw model consuion table
+#raw model confusion table
 raw_confusion&lt;-table(
   actual=factor(test_labels, levels=cancer_levels), predicted=factor(raw_pred, levels=cancer_levels)
 )
@@ -763,7 +778,7 @@ knn_confusion&lt;-knn_confusion[, c(
   &quot;Model&quot;,&quot;actual&quot;,&quot;predicted&quot;,&quot;Freq&quot;
   )]
 
-write.csv(knn_confusion, &quot;results/knn_raw_vs_filtered_confustion.csv&quot;, row.names=FALSE)
+write.csv(knn_confusion, &quot;results/knn_raw_vs_filtered_confusion.csv&quot;, row.names=FALSE)
 
 nrow(knn_confusion)</code></pre>
 <pre><code>## [1] 50</code></pre>
