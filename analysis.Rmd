@@ -1,8 +1,11 @@
 ---
 title: "Cancer data analysis"
+output:
+  html_document:
+    self_contained: true
+    mathjax: null
 author: "Eva Tedrick"
 date: "2026-12-15"
-output: html_document
 ---
 
 ```{r setup}
@@ -218,4 +221,197 @@ write.csv(category_counts, "results/expression_category_counts.csv", row.names=F
 table(expression_df$expression_category)
 ```
 Out of the total 801 samples, 633 displayed low expression, 29 medium, and 139 high expression. All of the PRAD samples showed high expression, along with 3 BRCA samples. This aligns with the previous plots.
+
+#Pt.4
+##Shared train/test split
+```{r}
+set.seed(42)
+
+cancer_types<-unique(labels$Class)
+
+train_index<-c()
+
+for (cancer in cancer_types) {
+  cancer_index<-which(labels$Class==cancer)
+  n_train<-floor(0.7*length(cancer_index))
+  
+  train_index<-c(train_index, sample(cancer_index, n_train))
+}
+
+train_data<-data[train_index, ]
+test_data<-data[-train_index, ]
+
+train_labels<-labels$Class[train_index]
+test_labels<-labels$Class[-train_index]
+
+split_counts<-data.frame(
+  CancerType=names(table(train_labels)),
+  Training=as.vector(table(train_labels)),
+  Testing=as.vector(table(test_labels))
+)
+
+print(split_counts)
+dim(train_data)
+dim(test_data)
+
+
+```
+The data was split into 559 training samples and 242 testing samples through random selection of 70% of the samples in each cancer type. The same training and testing sets will be used across all k-NN models.
+
+##k-NN with raw and filtered features
+```{r}
+train_means<-colMeans(train_data)
+train_sds<-apply(train_data, 2, sd)
+
+raw_genes<-which(train_sds>0)
+
+train_raw<-scale(
+  train_data[, raw_genes], center=train_means[raw_genes], scale=train_sds[raw_genes]
+)
+
+test_raw<-scale(
+  test_data[,raw_genes], center=train_means[raw_genes], scale=train_sds[raw_genes]
+)
+
+length(raw_genes)
+
+```
+```{r}
+train_vars<-apply(train_data, 2, var)
+
+filtered_genes<-order(train_vars, decreasing=TRUE)[1:50]
+
+train_filtered<-scale(
+  train_data[, filtered_genes], center=train_means[filtered_genes], scale=train_sds[filtered_genes]
+)
+
+test_filtered<-scale(
+  test_data[,filtered_genes], center=train_means[filtered_genes], scale=train_sds[filtered_genes]
+)
+
+dim(train_filtered)
+dim(test_filtered)
+
+```
+```{r}
+#raw
+set.seed(42)
+raw_pred<-class::knn(
+  train=train_raw, test=test_raw, cl=train_labels, k=5
+)
+
+#filtered
+set.seed(42)
+filtered_pred<-class::knn(
+  train=train_filtered, test=test_filtered, cl=train_labels, k=5
+)
+
+#accuracy
+raw_accuracy<-mean(raw_pred==test_labels)
+filtered_accuracy<-mean(filtered_pred==test_labels)
+
+raw_accuracy
+filtered_accuracy
+```
+```{r}
+knn_metrics<-data.frame(
+  model=c("raw", "filtered"), n_train=nrow(train_data), n_test=nrow(test_data), n_features=c(length(raw_genes), length(filtered_genes)), k=5, accuracy=c(raw_accuracy, filtered_accuracy)
+)
+
+print(knn_metrics)
+write.csv(knn_metrics, "results/knn_raw_vs_filtered_metrics.csv", row.names=FALSE)
+```
+```{r}
+cancer_levels<-sort(unique(labels$Class))
+
+#raw model consuion table
+raw_confusion<-table(
+  actual=factor(test_labels, levels=cancer_levels), predicted=factor(raw_pred, levels=cancer_levels)
+)
+
+#filtered model confusion table
+filtered_confusion<-table(
+  actual=factor(test_labels, levels=cancer_levels), predicted=factor(filtered_pred, levels=cancer_levels)
+)
+
+print(raw_confusion)
+print(filtered_confusion)
+
+#converting tables to data frames
+raw_confusion_df<-as.data.frame(raw_confusion)
+filtered_confusion_df<-as.data.frame(filtered_confusion)
+
+raw_confusion_df$Model<-"raw"
+filtered_confusion_df$Model<-"filtered"
+
+#combine tables
+knn_confusion<-rbind(raw_confusion_df, filtered_confusion_df)
+
+knn_confusion<-knn_confusion[, c(
+  "Model","actual","predicted","Freq"
+  )]
+
+write.csv(knn_confusion, "results/knn_raw_vs_filtered_confustion.csv", row.names=FALSE)
+
+nrow(knn_confusion)
+```
+The accuracy of the raw model was 99.59% and the accuracy of the filtered model was 99.17%. Both of the models classified all the BRCA, COAD, KIRC, and PRAD samples correctly. One LUAD sample was incorrectly classified in the raw model, and two LUAD samples were incorrectly classified in the filtered one.
+
+While accuracy didn't improve in the filtered model, it still stayed relative similar to the raw model. The filtered model significantly lowered the number of features and still maintained a very high accuracy level. Based on this, we can use a much smaller set of genes and still accurately distinguish between the five cancer types.
+
+##Visualizing and interpreting k-NN clusters
+```{r}
+#PCA
+knn_pca<-prcomp(train_filtered, center=FALSE, scale.=FALSE)
+
+test_pca<-predict(knn_pca,newdata=test_filtered)
+
+knn_pca_df<-data.frame(
+  PC1=test_pca[, 1], PC2=test_pca[, 2], Raw=raw_pred, Filtered=filtered_pred, actual=test_labels
+)
+```
+
+```{r}
+#Plots
+
+#Raw model predictions
+raw_plot<-ggplot(knn_pca_df, aes(x=PC1, y=PC2, color=Raw))+
+  geom_point()+
+  labs(title="Raw Predictions", color="Cancer type")+
+  theme_minimal()
+
+#Filtered Predictions
+filtered_plot<-ggplot(knn_pca_df, aes(x=PC1, y=PC2, color=Filtered))+
+  geom_point()+
+  labs(title="Filtered Predictions", color="Cancer type")+
+  theme_minimal()
+
+#Actual cancer types
+actual_plot<-ggplot(knn_pca_df, aes(x=PC1, y=PC2, color=actual))+
+  geom_point()+
+  labs(title="Actual cancer types", color="Cancer type")+
+  theme_minimal()
+             
+#combined
+combined_plot<-(raw_plot+filtered_plot+actual_plot)+
+  plot_layout(guides="collect")&
+  theme(legend.position="bottom")
+
+combined_plot
+        
+             
+```
+
+```{r}
+ggsave("figures/knn_pca_comparison.pdf", plot=combined_plot, width=12, height=5)
+```
+The PCA plots of the raw and filtered model predictions closely resemble the plot of the actual cancer types (this aligns with what we would expect because of the high accuracy of both the raw and filtered models). BRCA, KIRC, and PRAD display fairly distinct clusters, while COAD and LUAD have more overlap between their clusters. The filtered model very closely matches the raw model, demonstrating how filtering can be used as a tool to significantly reduce dimensionality, while still maintaining a high classification accuracy.
+
+#Reproducibility
+```{r}
+capture.output(sessionInfo(), file="results/sessionInfo.txt")
+```
+
+
+
 
